@@ -47,7 +47,7 @@ python augustus2bankit.py \
     --augustus  augustus_predictions.html \
     --fasta     my_sequences.fasta \
     --organism  "Arabidopsis halleri subsp. halleri" \
-    --isolate   "Wall_10_v1.0.0" \
+    --isolate   "my_clone" \
     --product   "Zn/Cd P(IB)-type ATPase" \
     --outdir    bankit_output/
 ```
@@ -141,21 +141,21 @@ python augustus2bankit.py \
     --augustus  "augustus_predictions.html" \
     --fasta     "my_sequences.fasta" \
     --organism  "Arabidopsis halleri subsp. halleri" \
-    --isolate   "Wall_10_v1.0.0" \
+    --isolate   "my_clone" \
     --sub-species "halleri" \
     --country   "Germany: Harz mountains, Langelsheim" \
     --date      "2007" \
     --product   "Zn/Cd P(IB)-type ATPase" \
     --locus-tag "AhHMA4" \
-    --outdir    "bankit_wall10/" \
-    --prefix    "wall10_hma4" \
+    --outdir    "bankit_output/" \
+    --prefix    "my_sample_genes" \
     --primary-only
 
 # 3. Validate
 python validate_bankit.py \
-    --tbl   bankit_wall10/wall10_hma4_feature_table.tbl \
-    --nuc   bankit_wall10/wall10_hma4_nucleotide.fasta \
-    --prot  bankit_wall10/wall10_hma4_protein.fasta
+    --tbl   bankit_output/my_sample_genes_feature_table.tbl \
+    --nuc   bankit_output/my_sample_genes_nucleotide.fasta \
+    --prot  bankit_output/my_sample_genes_protein.fasta
 
 # 4. Upload the .tbl and _nucleotide.fasta to https://www.ncbi.nlm.nih.gov/WebSub/
 ```
