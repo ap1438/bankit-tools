@@ -111,19 +111,37 @@ python validate_bankit.py \
 
 ---
 
-## Installation
+## Installation (v1.1)
+
+Runtime remains standard-library only; packaging has been modernized for easier installs.
+
+### Option A — pip (recommended)
 
 ```bash
 # Clone the repository
 git clone https://github.com/ap1438/annotation2bankit.git
 cd annotation2bankit
 
-# No external dependencies required (Python 3.6+ standard library only)
-# Optional: install for test suite
-pip install pytest
-
-# Or install as a package
+# Install package (Python 3.8+)
 pip install .
+
+# Optional: install development/test dependencies
+pip install -e '.[dev]'
+```
+
+### Option B — one-command local setup
+
+```bash
+./scripts/quickstart.sh
+# or development mode
+./scripts/quickstart.sh --dev
+```
+
+### Option C — Conda environment
+
+```bash
+conda env create -f conda/environment.yml
+conda activate annotation2bankit
 ```
 
 ---
@@ -239,12 +257,19 @@ Sequence lines: 60 characters (NCBI standard).
 augustus_bankit_toolkit/
 ├── README.md                  ← This file
 ├── LICENSE
+├── CHANGELOG.md               ← Release history / backtrace log
 ├── requirements.txt
 ├── setup.py
+├── pyproject.toml             ← Modern packaging metadata (PEP 621)
 │
 ├── augustus2bankit.py         ← Tool 1: AUGUSTUS → BankIt
 ├── genbank2bankit.py          ← Tool 2: GenBank/GFF/GTF → BankIt
 ├── validate_bankit.py         ← Tool 3: Validation
+│
+├── scripts/
+│   └── quickstart.sh          ← One-command local setup
+├── conda/
+│   └── environment.yml        ← Optional conda environment
 │
 ├── lib/
 │   ├── __init__.py

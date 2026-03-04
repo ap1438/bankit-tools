@@ -1,14 +1,10 @@
-# augustus_bankit_toolkit requirements
-# =====================================
-# Core dependencies: Python standard library only (no external packages required)
-# All parsing, translation, and file writing uses built-in Python modules.
-#
-# Optional / recommended:
-#   pytest  – for running the test suite
-#   biopython – NOT required, but can be used for additional validation
+# Runtime dependencies
+# ====================
+# The toolkit itself uses only Python standard-library modules.
+# Installing from source does not require third-party runtime packages.
 
-# Required for test suite
+# Development / testing dependencies
 pytest>=7.0
 
-# Optional: biopython for advanced sequence operations (not used by default)
+# Optional tools (uncomment if you want them in your local environment)
 # biopython>=1.79

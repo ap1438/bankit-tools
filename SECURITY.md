@@ -2,20 +2,22 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| Version | Supported |
+| ------- | --------- |
+| 1.1.x   | ✅        |
+| 1.0.x   | ✅        |
+| < 1.0   | ❌        |
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Please open a private security advisory on GitHub or create an issue in the
+repository with the prefix `SECURITY:` if private reporting is unavailable.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+When reporting, include:
+- affected command/tool (`augustus2bankit`, `genbank2bankit`, `validate_bankit`),
+- reproduction input (minimal sample if possible),
+- expected vs actual behavior,
+- Python version and OS details.
+
+We will acknowledge reports as quickly as possible and provide an update after
+initial triage.
