@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "augustus_bankit_toolkit"
+version = "1.1.0"
+description = "Convert AUGUSTUS gene predictions and GenBank/GFF annotations to NCBI BankIt-compatible submission files."
+readme = { file = "README.md", content-type = "text/markdown" }
+requires-python = ">=3.8"
+license = "MIT"
+authors = [{ name = "Akash Parida" }]
+keywords = [
+  "bioinformatics",
+  "AUGUSTUS",
+  "GenBank",
+  "GFF3",
+  "GTF",
+  "NCBI",
+  "BankIt",
+  "genomics",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.8",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Operating System :: OS Independent",
+]
+
+[project.urls]
+Source = "https://github.com/ap1438/annotation2bankit"
+Issues = "https://github.com/ap1438/annotation2bankit/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+augustus2bankit = "augustus2bankit:main"
+genbank2bankit = "genbank2bankit:main"
+validate_bankit = "validate_bankit:main"
+
+[tool.setuptools]
+py-modules = ["augustus2bankit", "genbank2bankit", "validate_bankit"]
+
+[tool.setuptools.packages.find]
+include = ["lib*"]
