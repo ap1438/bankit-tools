@@ -379,7 +379,9 @@ def _get_protein(
 ) -> Optional[str]:
     """Return protein sequence for a GeneModel (see write_protein_fasta)."""
     if gm.protein_seq:
-        return gm.protein_seq.rstrip('*')
+        # Strip stop codon and any gap characters (dashes) that may appear
+        # in translations extracted from some GenBank records.
+        return gm.protein_seq.strip('-').rstrip('*')
 
     if gm.coding_seq:
         codon_start = int(gm.qualifiers.get('codon_start', 1))
