@@ -457,6 +457,10 @@ def _build_gene_models(
             translation = cds_feat.qualifiers.get('translation', '')
             # translation may be stored with internal spaces added during parsing
             translation = translation.replace(' ', '')
+            # Strip leading/trailing gap characters that can appear in some
+            # GenBank records (e.g. "-MASQ..." → "MASQ...") — dashes are
+            # invalid in NCBI BankIt protein submissions.
+            translation = translation.strip('-')
 
             gene_id = gene_key or cds_feat.qualifiers.get('gene', f'gene_{len(models)+1}')
 
