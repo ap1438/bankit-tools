@@ -55,13 +55,13 @@ python augustus2bankit.py \\
     --augustus  augustus_predictions.html \\
     --fasta     my_sequences.fasta \\
     --organism  "Arabidopsis halleri subsp. halleri" \\
-    --isolate   "Wall_10_v1.0.0" \\
+    --isolate   "my_isolate" \\
     --product   "Zn/Cd P(IB)-type ATPase" \\
     --outdir    bankit_output/
 
 # With gene naming and locus tags
 python augustus2bankit.py \\
-    --augustus  Augustus_result_display.html \\
+    --augustus  augustus_predictions.html \\
     --fasta     my_sequences.fasta \\
     --organism  "Arabidopsis halleri subsp. halleri" \\
     --clone     "my_clone" \\

@@ -43,10 +43,10 @@ Usage
         --organism "Arabidopsis halleri subsp. halleri" \\
         --outdir  bankit_output/
 
-    # Extract only HMA4 genes
+    # Extract only specific genes
     python genbank2bankit.py \\
-        --input     EU382073.gb \\
-        --gene-list AhHMA4-1,AhHMA4-2 \\
+        --input     my_annotation.gb \\
+        --gene-list Gene1,Gene2 \\
         --organism  "Arabidopsis halleri subsp. halleri" \\
         --outdir    bankit_output/
 

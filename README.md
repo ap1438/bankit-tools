@@ -47,7 +47,7 @@ python augustus2bankit.py \
     --augustus  augustus_predictions.html \
     --fasta     my_sequences.fasta \
     --organism  "Arabidopsis halleri subsp. halleri" \
-    --isolate   "my_clone" \
+    --isolate   "my_isolate" \
     --product   "Zn/Cd P(IB)-type ATPase" \
     --outdir    bankit_output/
 ```
@@ -67,18 +67,18 @@ as BankIt submission files. Supports:
 | GFF2 | `.gff`, `.gff2` | Fallback parsing |
 
 ```bash
-# From GenBank file (extract only HMA4 genes)
+# From GenBank file (extract specific genes)
 python genbank2bankit.py \
     --input     my_annotation.gb \
     --format    genbank \
     --organism  "Arabidopsis halleri subsp. halleri" \
     --clone     "my_clone" \
-    --gene-list "AhHMA4-1,AhHMA4-2" \
+    --gene-list "Gene1,Gene2" \
     --outdir    bankit_output/
 
 # From GFF3 + separate FASTA
 python genbank2bankit.py \
-    --input     BAC_7C_17.gff3 \
+    --input     my_annotation.gff3 \
     --fasta     my_sequences.fasta \
     --organism  "Arabidopsis halleri subsp. halleri" \
     --outdir    bankit_output/
@@ -148,7 +148,7 @@ conda activate annotation2bankit
 
 ## Quick Start
 
-### Example 1: AUGUSTUS web report → BankIt (HMA4 genes, unknown ecotype)
+### Example 1: AUGUSTUS web report → BankIt
 
 ```bash
 # 1. Run AUGUSTUS on your sequences at https://bioinf.uni-greifswald.de/augustus/
@@ -159,10 +159,10 @@ python augustus2bankit.py \
     --augustus  "augustus_predictions.html" \
     --fasta     "my_sequences.fasta" \
     --organism  "Arabidopsis halleri subsp. halleri" \
-    --isolate   "my_clone" \
+    --isolate   "my_isolate" \
     --sub-species "halleri" \
     --country   "Germany: Harz mountains, Langelsheim" \
-    --date      "2007" \
+    --date      "2024" \
     --product   "Zn/Cd P(IB)-type ATPase" \
     --locus-tag "AhHMA4" \
     --outdir    "bankit_output/" \
@@ -178,16 +178,16 @@ python validate_bankit.py \
 # 4. Upload the .tbl and _nucleotide.fasta to https://www.ncbi.nlm.nih.gov/WebSub/
 ```
 
-### Example 2: GenBank file → extract HMA4 → new BankIt files
+### Example 2: GenBank file → extract specific genes → new BankIt files
 
 ```bash
 python genbank2bankit.py \
-    --input     EU382073.gb \
+    --input     my_annotation.gb \
     --organism  "Arabidopsis halleri subsp. halleri" \
-    --gene-list "AhHMA4-1,AhHMA4-2" \
+    --gene-list "Gene1,Gene2" \
     --clone     "my_clone" \
-    --outdir    bankit_hma4/ \
-    --prefix    hma4_resubmission
+    --outdir    bankit_output/ \
+    --prefix    my_resubmission
 ```
 
 ---
@@ -408,6 +408,6 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 Pull requests are welcome. Please:
 1. Add tests for any new features
-2. Run `bash tests/run_tests.sh` before submitting
+2. Run `pytest` before submitting
 3. Follow PEP 8 code style
 4. Update this README for any new CLI options
