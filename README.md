@@ -119,8 +119,8 @@ Runtime remains standard-library only; packaging has been modernized for easier 
 
 ```bash
 # Clone the repository
-git clone https://github.com/ap1438/annotation2bankit.git
-cd annotation2bankit
+git clone https://github.com/ap1438/bankit-tools.git
+cd bankit-tools
 
 # Install package (Python 3.8+)
 pip install .
@@ -141,7 +141,7 @@ pip install -e '.[dev]'
 
 ```bash
 conda env create -f conda/environment.yml
-conda activate annotation2bankit
+conda activate bankit-tools
 ```
 
 ---

@@ -35,8 +35,8 @@ classifiers = [
 ]
 
 [project.urls]
-Source = "https://github.com/ap1438/annotation2bankit"
-Issues = "https://github.com/ap1438/annotation2bankit/issues"
+Source = "https://github.com/ap1438/bankit-tools"
+Issues = "https://github.com/ap1438/bankit-tools/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
