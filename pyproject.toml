@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "augustus_bankit_toolkit"
-version = "1.2.0"
+version = "1.2.1"
 description = "Convert AUGUSTUS/GenBank/GFF annotations to NCBI Submission Portal (GenBank/BankIt) files, with validation and a source-modifier assistant."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.8"

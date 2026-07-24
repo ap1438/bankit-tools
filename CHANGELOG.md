@@ -2,6 +2,49 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.2.1] - 2026-07-24
+
+### Fixed — parser/writer correctness (16 bugs from an internal code review)
+Every fix has a regression test; all 10 real accepted HMA4 packages still
+regenerate with identical feature-table coordinates and protein sequences.
+
+`lib/genbank_parser.py`
+- Minus-strand partiality (`<`/`>`) is now mapped strand-aware (was inverted;
+  every partial minus-strand gene marked the wrong terminus).
+- ORIGIN parsing keeps all IUPAC ambiguity codes (R/Y/S/W/K/M/B/D/H/V) instead
+  of deleting them and silently truncating the sequence.
+- The feature parser stops at `ORIGIN`, so sequence text can no longer leak into
+  a trailing unquoted/valueless qualifier (which had reverted `codon_start` to 1).
+- `join(complement(...))` and `order(...)` locations are parsed (were dropped and
+  mis-stranded).
+- Valueless qualifiers (`/pseudo`) are retained (were dropped by a truthiness test).
+- NCBI-escaped `""` is unescaped to `"` instead of being deleted.
+
+`lib/augustus_parser.py`
+- **CRITICAL:** transcripts/genes are keyed by `(seq_id, id)`, so AUGUSTUS's
+  per-sequence `g1`/`g1.t1` reuse no longer merges genes across sequences or drops
+  the second one.
+- `filter_primary_isoforms` keys on `(seq_id, gene_id)` (was dropping valid genes
+  that share a gene_id across sequences).
+- Gene span prefers the captured transcript span before falling back to CDS extent.
+
+`lib/gff_parser.py` (GTF/GFF2)
+- `detect_format` skips `track`/`browser` lines and tests the GTF quoted-key syntax
+  before the GFF3 `ID=`/`Parent=` substring test (a GTF with `db_xref "GeneID=999"`
+  was misrouted to GFF3 → 0 genes).
+- GFF2 groups by `(seq_id, gene_id, transcript)` (isoforms were merged into one
+  model with overlapping CDS).
+- GTF `stop_codon` features are folded into the CDS (CDS was ending 3 bp short).
+- GFF2 gene-name fallback extracts the quoted value (`Sequence "BAC1"` → `BAC1`).
+- A non-zero phase on the 5'-most CDS now sets `is_partial_5` + `codon_start`
+  across GFF3/GTF/GFF2.
+
+`lib/feature_writer.py`
+- `codon_start` is derived from `CDSInterval.phase` when no qualifier is present
+  (a 5'-partial CDS from GFF/GTF was written and translated in frame 1).
+- Protein FASTA record IDs use `transcript_id` (were `gene_id`, producing duplicate
+  SeqIDs for multi-isoform genes).
+
 ## [1.2.0] - 2026-07-24
 
 ### Added — validator hardening (`lib/ncbi_validator.py`)

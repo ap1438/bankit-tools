@@ -59,19 +59,27 @@ def _parse_location(loc_str: str) -> Tuple[List[Tuple[int, int]], str, bool, boo
     is_partial_3: True if '>' found on 3'-most coordinate
     """
     loc = loc_str.strip()
-    strand = '+'
 
-    if loc.startswith('complement(') and loc.endswith(')'):
-        strand = '-'
-        loc = loc[len('complement('):-1].strip()
+    # Strand: minus if the word 'complement' appears ANYWHERE in the location.
+    # This handles both complement(...) and join(complement(...),complement(...))
+    # arrangements where the wrapper is not the outermost token (bug #4).
+    strand = '-' if 'complement' in loc else '+'
 
-    # Handle complement(join(...))
-    if loc.startswith('join(') and loc.endswith(')'):
-        loc = loc[len('join('):-1]
+    # Flatten every structural wrapper — complement( / join( / order( — plus any
+    # stray closing parens, leaving a bare comma-separated coordinate list.
+    # Without this, inner tokens like 'complement(300..500)' fail int() and the
+    # interval was silently dropped, and 'order(...)' was unrecognised (bug #4).
+    loc = re.sub(r'(?:complement|join|order)\(', '', loc)
+    loc = loc.replace(')', '')
 
-    # Detect partiality
-    is_partial_5 = '<' in loc
-    is_partial_3 = '>' in loc
+    # Detect partiality — strand-aware (bug #1). On the minus strand the 5' end
+    # is the HIGH coordinate, so the '<' / '>' markers swap their meaning.
+    if strand == '-':
+        is_partial_5 = '>' in loc
+        is_partial_3 = '<' in loc
+    else:
+        is_partial_5 = '<' in loc
+        is_partial_3 = '>' in loc
 
     # Remove partial markers for coordinate parsing
     loc_clean = loc.replace('<', '').replace('>', '')
@@ -79,10 +87,12 @@ def _parse_location(loc_str: str) -> Tuple[List[Tuple[int, int]], str, bool, boo
     intervals: List[Tuple[int, int]] = []
     for part in loc_clean.split(','):
         part = part.strip()
+        if not part:
+            continue
         if '..' in part:
-            s, e = part.split('..')
+            bits = part.split('..')
             try:
-                intervals.append((int(s.strip()), int(e.strip())))
+                intervals.append((int(bits[0].strip()), int(bits[-1].strip())))
             except ValueError:
                 continue
         elif part.isdigit():
@@ -110,11 +120,14 @@ class _FeatureEntry:
 
     def finalise_qualifier(self):
         if self._cur_qual:
-            self.qualifiers[self._cur_qual] = (
-                ''.join(self._cur_val)
-                .replace('"', '')
-                .strip()
-            )
+            val = ''.join(self._cur_val).strip()
+            # Strip only a single pair of OUTER surrounding quotes if still
+            # present (usually already removed upstream), then unescape the
+            # NCBI-doubled quotes ("" -> ") instead of deleting them (bug #6).
+            if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                val = val[1:-1]
+            val = val.replace('""', '"')
+            self.qualifiers[self._cur_qual] = val
         self._cur_qual = None
         self._cur_val  = []
 
@@ -171,9 +184,11 @@ def _parse_genbank_record(
 
     for line in lines:
         if in_origin:
-            # ORIGIN section – collect sequence digits
+            # ORIGIN section – keep ALL letters, including IUPAC ambiguity
+            # codes (R Y S W K M B D H V), stripping only the leading line
+            # numbers and whitespace (bug #2).
             seq_lines.append(
-                re.sub(r'[^acgtnACGTN]', '', line))
+                re.sub(r'[^A-Za-z]', '', line))
             continue
 
         if line.startswith('LOCUS'):
@@ -244,11 +259,17 @@ def _parse_genbank_record(
         cur_feat.finalise_qualifier()
         features.append(cur_feat)
 
-    # Rebuild with single-pass approach
-    features, source_qual = _parse_features_singlepass(
-        [l for l in lines
-         if not l.startswith('ORIGIN') and not l.startswith('//')]
-    )
+    # Rebuild with single-pass approach. Feed ONLY the lines up to (but not
+    # including) ORIGIN, so that sequence lines can never be appended to a
+    # trailing unquoted (/codon_start=2) or valueless (/pseudo) qualifier —
+    # which would otherwise corrupt it and make int(codon_start) revert to 1
+    # (bug #3).
+    feature_lines: List[str] = []
+    for l in lines:
+        if l.startswith('ORIGIN') or l.startswith('//'):
+            break
+        feature_lines.append(l)
+    features, source_qual = _parse_features_singlepass(feature_lines)
 
     # ── Reconstruct sequence ──────────────────────────────────────────────
     sequence = ''.join(seq_lines).upper()
@@ -441,7 +462,10 @@ def _build_gene_models(
             for qk in ('gene', 'locus_tag', 'product', 'protein_id',
                         'note', 'pseudo'):
                 val = cds_feat.qualifiers.get(qk)
-                if val:
+                # Keep any qualifier that is PRESENT, including valueless
+                # boolean qualifiers stored as '' (e.g. /pseudo). Using
+                # `if val:` dropped these because '' is falsy (bug #5).
+                if val is not None:
                     qualifiers[qk] = val
 
             # codon_start

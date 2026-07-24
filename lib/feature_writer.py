@@ -153,6 +153,34 @@ def _write_qualifier(fh, key: str, value: Optional[str] = None) -> None:
         fh.write(f'{_Q}{key}\n')
 
 
+def _effective_codon_start(gm: GeneModel) -> int:
+    """
+    Return the effective codon_start (1, 2, or 3) for a gene model.
+
+    Priority:
+      1. An explicit ``codon_start`` qualifier, if present.
+      2. Derived from the 5'-most CDS interval's GFF phase
+         (codon_start = phase + 1; phase 0→1, 1→2, 2→3). The GFF/GTF
+         parser records the reading frame of a 5'-partial CDS in
+         ``CDSInterval.phase`` but sets no codon_start qualifier, so we
+         recover it here to keep both the feature table and the translated
+         protein in the correct reading frame.
+
+    Falls back to 1 when neither source is available.
+    """
+    if 'codon_start' in gm.qualifiers:
+        try:
+            return int(gm.qualifiers['codon_start'])
+        except (TypeError, ValueError):
+            return 1
+    cds = gm.cds_sorted_for_table()   # 5'-most interval first (transcript order)
+    if cds:
+        phase = cds[0].phase
+        if phase in (0, 1, 2):
+            return phase + 1
+    return 1
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Feature table writer
 # ─────────────────────────────────────────────────────────────────────────────
@@ -262,8 +290,11 @@ def _write_gene_model(fh, gm: GeneModel) -> None:
         _write_qualifier(fh, 'locus_tag', gm.qualifiers['locus_tag'])
     if 'protein_id' in gm.qualifiers:
         _write_qualifier(fh, 'protein_id', gm.qualifiers['protein_id'])
-    if 'codon_start' in gm.qualifiers:
-        _write_qualifier(fh, 'codon_start', gm.qualifiers['codon_start'])
+    codon_start = _effective_codon_start(gm)
+    if codon_start != 1:
+        # codon_start=1 is implicit; emit only a non-trivial frame (5'-partial
+        # CDS) so a phase-1/2 first exon is not silently written as frame 1.
+        _write_qualifier(fh, 'codon_start', str(codon_start))
     if 'note' in gm.qualifiers:
         _write_qualifier(fh, 'note', gm.qualifiers['note'])
     if 'pseudo' in gm.qualifiers:
@@ -333,8 +364,8 @@ def write_protein_fasta(
       2. Translated from gm.coding_seq (if available)
       3. Extracted from genomic_seqs and translated (if provided)
 
-    The defline format:
-        >SeqID_gene_id [gene=GeneName] [protein=product description]
+    The defline format (transcript_id keeps multi-isoform ids unique):
+        >SeqID_transcript_id [gene=GeneName] [protein=product description]
 
     Parameters
     ----------
@@ -352,8 +383,10 @@ def write_protein_fasta(
                       f'{gm.gene_id} ({gm.transcript_id}). Skipping.')
                 continue
 
-            # Build defline
-            prot_id = f'{gm.seq_id}_{gm.gene_id}'
+            # Build defline. Use the unique transcript_id (not gene_id): two
+            # isoforms of one gene share gene_id, so seq_id_gene_id would emit
+            # duplicate protein SeqIDs, which NCBI rejects.
+            prot_id = f'{gm.seq_id}_{gm.transcript_id}'
             parts   = [f'>{prot_id}']
             gene_name = gm.qualifiers.get('gene') or gm.gene_id
             if gene_name:
@@ -384,7 +417,7 @@ def _get_protein(
         return gm.protein_seq.strip('-').rstrip('*')
 
     if gm.coding_seq:
-        codon_start = int(gm.qualifiers.get('codon_start', 1))
+        codon_start = _effective_codon_start(gm)
         return translate_cds(gm.coding_seq, codon_start)
 
     if genomic_seqs and gm.seq_id in genomic_seqs:
@@ -392,7 +425,7 @@ def _get_protein(
         try:
             cds_seq = extract_cds_from_genome(
                 genomic_seqs[gm.seq_id], ivs, gm.strand)
-            codon_start = int(gm.qualifiers.get('codon_start', 1))
+            codon_start = _effective_codon_start(gm)
             return translate_cds(cds_seq, codon_start)
         except Exception as e:
             print(f'  [WARN] Could not extract/translate CDS for '
