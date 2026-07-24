@@ -1,7 +1,7 @@
 # NCBI Submission Toolkit — annotations → GenBank/Submission-Portal files
 Note-Community tool; not affiliated with NCBI.
 
-Convert **AUGUSTUS gene predictions** and existing **GenBank / GFF / GTF** annotations into **NCBI BankIt-compatible** submission files — fully following NCBI rules and the INSDC feature table specification.
+Prepare NCBI GenBank submissions from genome annotations: convert AUGUSTUS / GenBank / GFF3 / GTF into Submission-Portal-ready feature tables and FASTA, validate against NCBI rules, and export source-modifier tables.
 
 ---
 
