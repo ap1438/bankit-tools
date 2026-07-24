@@ -4,13 +4,14 @@ _No open known issues._
 
 ## Resolved
 
-### GFF3 multi-segment CDS sharing one ID — FIXED (v1.2.0, 2026-07-24)
+### v1.2.1 (2026-07-24) — 16 parser/writer correctness bugs
+A full internal review of the parsers and writer found and fixed 16 bugs
+(genbank_parser ×6, augustus_parser ×3, gff_parser GTF/GFF2 ×5, feature_writer ×2),
+each with a regression test. Highlights: AUGUSTUS multi-sequence gene merge
+(CRITICAL), inverted minus-strand partiality, IUPAC codes stripped from ORIGIN,
+GTF misdetected as GFF3, GFF2 isoform merge, and phase→codon_start never wired
+through the GFF/GTF→writer path. See CHANGELOG `[1.2.1]` for the full list.
 
-`lib/gff_parser.py` previously keyed CDS segments by their `ID` and overwrote
-earlier segments, so a spec-compliant multi-exon CDS (all segments sharing one
-`ID`) yielded `[(20, 25), (20, 25)]` instead of `[(1, 9), (20, 25)]`. A related
-case — a CDS/exon referenced only by `Parent` with no `ID` — was dropped
-entirely. Both are fixed: features now accumulate segments per ID, no-ID
-children are attached to their parent, and comma-separated `Parent` values are
-handled. Regression tests: `tests/test_gff_parser.py`
-(`test_multisegment_cds_shared_id`, `test_cds_by_parent_without_id`).
+### v1.2.0 (2026-07-24) — GFF3 multi-segment CDS sharing one ID
+`gff_parser` overwrote same-ID CDS segments and dropped no-ID CDS-by-Parent.
+Fixed; see CHANGELOG `[1.2.0]`.

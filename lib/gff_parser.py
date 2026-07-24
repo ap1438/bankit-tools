@@ -56,17 +56,25 @@ def detect_format(filepath: str) -> str:
                 continue
             if line.startswith('##gff-version 3') or line.startswith('##gff-version3'):
                 return 'gff3'
-            if line.startswith('#'):
+            # Skip comments and UCSC browser directives; they are not data rows
+            # and must not be treated as the decisive attribute line.
+            if (line.startswith('#')
+                    or line.startswith('track')
+                    or line.startswith('browser')):
                 continue
             # Check attribute column
             cols = line.split('\t')
             if len(cols) >= 9:
                 attr = cols[8]
+                # Test the GTF quoted-key syntax FIRST: a GTF attribute value
+                # such as db_xref "GeneID=999" contains the substring "ID=",
+                # which would otherwise misroute the file into the GFF3 parser.
+                if re.search(r'\b(gene_id|transcript_id)\s+"', attr):
+                    return 'gtf'
                 if 'ID=' in attr or 'Parent=' in attr:
                     return 'gff3'
-                if re.search(r'gene_id\s+"', attr) or re.search(r'transcript_id\s+"', attr):
-                    return 'gtf'
-            break
+            # Not decisive yet — keep scanning subsequent data lines rather than
+            # committing to a format based on the very first row.
     return 'gff2'
 
 
@@ -93,6 +101,110 @@ def _parse_gtf_attrs(attr_str: str) -> Dict[str, str]:
     for m in re.finditer(r'(\w+)\s+"([^"]*)"', attr_str):
         attrs[m.group(1)] = m.group(2)
     return attrs
+
+
+def _gff2_gene_name_fallback(attr_str: str) -> str:
+    """
+    Derive a gene name from the first token of a GFF2 group column when no
+    gene_id/gene_name attribute is present.
+
+    A group token like ``Sequence "BAC1"`` names the feature ``BAC1`` — the
+    keyword (``Sequence``) is *not* part of the name.  Prefer the quoted value;
+    fall back to the last whitespace-separated token for unquoted group columns.
+    """
+    first = attr_str.split(';')[0].strip()
+    m = re.search(r'"([^"]*)"', first)
+    if m:
+        return m.group(1).strip()
+    parts = first.split()
+    return parts[-1] if parts else first
+
+
+def _merge_cds_intervals(cds: List[CDSInterval]) -> List[CDSInterval]:
+    """
+    Merge overlapping or directly abutting CDS intervals (gap of 0 bp).
+
+    Intervals separated by an intron (gap >= 1 bp) are left untouched, so this
+    only coalesces pieces such as a terminal CDS and its abutting stop codon.
+    The phase of the lowest-coordinate piece in each merged run is preserved.
+    """
+    if not cds:
+        return []
+    ordered = sorted(cds, key=lambda iv: (iv.start, iv.stop))
+    merged = [CDSInterval(ordered[0].start, ordered[0].stop, ordered[0].phase)]
+    for iv in ordered[1:]:
+        last = merged[-1]
+        if iv.start <= last.stop + 1:          # overlapping or abutting
+            if iv.stop > last.stop:
+                last.stop = iv.stop
+        else:
+            merged.append(CDSInterval(iv.start, iv.stop, iv.phase))
+    return merged
+
+
+def _fold_stop_codons(
+    cds: List[CDSInterval],
+    stop_codons: List[Tuple[int, int]],
+    strand: str,
+) -> List[CDSInterval]:
+    """
+    Fold GTF ``stop_codon`` features into the CDS intervals.
+
+    Ensembl/GENCODE/AUGUSTUS write the stop codon as a separate feature that is
+    excluded from the ``CDS`` lines, leaving the CDS 3 bp short of the true
+    coding end.  Extend the 3'-terminal CDS to cover an abutting stop codon
+    (plus strand: the highest-coordinate CDS; minus strand: the
+    lowest-coordinate CDS); otherwise append the stop codon as its own
+    interval.  Finally merge any adjacent intervals.
+    """
+    if not stop_codons:
+        return list(cds)
+    # Work on copies so the caller's CDSInterval objects are never mutated.
+    out = [CDSInterval(iv.start, iv.stop, iv.phase) for iv in cds]
+    for ss, se in stop_codons:
+        if not out:
+            out.append(CDSInterval(ss, se, 0))
+            continue
+        if strand == '-':
+            target = min(out, key=lambda iv: iv.start)
+            if se + 1 == target.start:             # abuts the 3' terminal CDS
+                target.start = ss
+            elif not (ss >= target.start and se <= target.stop):
+                out.append(CDSInterval(ss, se, 0))
+        else:
+            target = max(out, key=lambda iv: iv.stop)
+            if target.stop + 1 == ss:              # abuts the 3' terminal CDS
+                target.stop = se
+            elif not (ss >= target.start and se <= target.stop):
+                out.append(CDSInterval(ss, se, 0))
+    return _merge_cds_intervals(out)
+
+
+def _apply_phase_partiality(
+    cds_intervals: List[CDSInterval],
+    strand: str,
+    is_partial_5: bool,
+    qualifiers: Dict[str, str],
+) -> bool:
+    """
+    Infer 5' partiality from the phase of the 5'-most CDS interval.
+
+    A complete CDS begins at phase 0.  When the 5'-most CDS carries a non-zero
+    phase the coding sequence is 5'-incomplete: mark ``is_partial_5`` and record
+    a ``codon_start`` qualifier ( = phase + 1 ).  The 5'-most CDS is the
+    lowest-coordinate interval on the plus strand and the highest-coordinate
+    interval on the minus strand.  Returns the (possibly updated) ``is_partial_5``.
+    """
+    if not cds_intervals:
+        return is_partial_5
+    if strand == '-':
+        five_prime = max(cds_intervals, key=lambda iv: iv.stop)
+    else:
+        five_prime = min(cds_intervals, key=lambda iv: iv.start)
+    if five_prime.phase:                           # phase 1 or 2 -> 5' partial
+        qualifiers['codon_start'] = str(five_prime.phase + 1)
+        return True
+    return is_partial_5
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -313,6 +425,11 @@ def _parse_gff3(
             if is_pseudo:
                 qualifiers['pseudo'] = ''
 
+            # A non-zero phase on the 5'-most CDS marks a 5'-incomplete model
+            # and fixes the reading frame via codon_start.
+            is_partial_5 = _apply_phase_partiality(
+                cds_intervals, gene_strand, is_partial_5, qualifiers)
+
             model = GeneModel(
                 gene_id        = gene_name,
                 transcript_id  = t_id,
@@ -384,7 +501,7 @@ def _parse_gtf(lines: List[str]) -> List[GeneModel]:
                 transcript_data[t_id] = {
                     'seq_id': seq_id, 'strand': strand,
                     'gene_id': gene_id, 't_start': start, 't_stop': stop,
-                    'cds': [], 'exons': [],
+                    'cds': [], 'exons': [], 'stop_codons': [],
                     'product': product, 'locus_tag': locus_tag,
                     'protein_id': protein_id, 'note': note,
                 }
@@ -394,7 +511,7 @@ def _parse_gtf(lines: List[str]) -> List[GeneModel]:
             transcript_data[t_id] = {
                 'seq_id': seq_id, 'strand': strand,
                 'gene_id': gene_id, 't_start': start, 't_stop': stop,
-                'cds': [], 'exons': [],
+                'cds': [], 'exons': [], 'stop_codons': [],
                 'product': product, 'locus_tag': locus_tag,
                 'protein_id': protein_id, 'note': note,
             }
@@ -407,6 +524,10 @@ def _parse_gtf(lines: List[str]) -> List[GeneModel]:
             td['cds'].append(CDSInterval(start, stop, frame))
         elif feature == 'exon':
             td['exons'].append(ExonInterval(start, stop))
+        elif feature == 'stop_codon':
+            # GTF convention (Ensembl/GENCODE/AUGUSTUS): the stop codon is a
+            # separate feature excluded from the CDS lines. Keep it to fold in.
+            td['stop_codons'].append((start, stop))
 
         # Update product/etc. from CDS line if not set
         if not td['product'] and product:
@@ -419,12 +540,16 @@ def _parse_gtf(lines: List[str]) -> List[GeneModel]:
     for t_id, td in transcript_data.items():
         if not td['cds']:
             continue
+        # Fold separately-listed stop codons into the CDS so the coding
+        # interval is not left 3 bp short of the true stop.
+        cds = _fold_stop_codons(td['cds'], td['stop_codons'], td['strand'])
+
         gene_id = td['gene_id']
         if gene_id in gene_spans:
             _, gs, ge, _ = gene_spans[gene_id]
         else:
-            gs = min(iv.start for iv in td['cds'])
-            ge = max(iv.stop  for iv in td['cds'])
+            gs = min(iv.start for iv in cds)
+            ge = max(iv.stop  for iv in cds)
 
         qualifiers: Dict[str, str] = {}
         qualifiers['gene'] = gene_id
@@ -437,6 +562,9 @@ def _parse_gtf(lines: List[str]) -> List[GeneModel]:
         if td['note']:
             qualifiers['note'] = td['note']
 
+        # A non-zero phase on the 5'-most CDS marks a 5'-incomplete model.
+        is_partial_5 = _apply_phase_partiality(cds, td['strand'], False, qualifiers)
+
         model = GeneModel(
             gene_id        = gene_id,
             transcript_id  = t_id,
@@ -444,8 +572,9 @@ def _parse_gtf(lines: List[str]) -> List[GeneModel]:
             strand         = td['strand'],
             gene_start     = gs,
             gene_stop      = ge,
-            cds_intervals  = td['cds'],
+            cds_intervals  = cds,
             exon_intervals = td['exons'],
+            is_partial_5   = is_partial_5,
             qualifiers     = qualifiers,
         )
         models.append(model)
@@ -461,8 +590,9 @@ def _parse_gff2(lines: List[str]) -> List[GeneModel]:
     """
     Minimal GFF2 parser: group CDS features by gene name in attribute col.
     """
-    # For GFF2, group CDS by seq_id+gene_name
-    gene_cds: Dict[str, dict] = {}
+    # For GFF2, group CDS by (seq_id, gene_name, transcript) so isoforms stay
+    # separate instead of collapsing into one overlapping model.
+    gene_cds: Dict[tuple, dict] = {}
 
     for line in lines:
         line = line.rstrip('\n')
@@ -493,13 +623,20 @@ def _parse_gff2(lines: List[str]) -> List[GeneModel]:
         attrs = _parse_gtf_attrs(attr_str)
         gene_id = (attrs.get('gene_id')
                    or attrs.get('gene_name')
-                   or re.sub(r'"', '', attr_str.split(';')[0]).strip())
+                   or _gff2_gene_name_fallback(attr_str))
+        # Distinguish isoforms of the same gene so their CDS are not merged
+        # into one overlapping model.
+        transcript_key = (attrs.get('transcript_id')
+                          or attrs.get('mRNA')
+                          or attrs.get('isoform')
+                          or gene_id)
 
-        key = f'{seq_id}|{gene_id}'
+        key = (seq_id, gene_id, transcript_key)
         if key not in gene_cds:
             gene_cds[key] = {
                 'seq_id': seq_id, 'strand': strand,
-                'gene_id': gene_id, 'cds': [], 'exons': [],
+                'gene_id': gene_id, 'transcript_key': transcript_key,
+                'cds': [], 'exons': [],
                 'gs': start, 'ge': stop,
             }
         gd = gene_cds[key]
@@ -516,15 +653,26 @@ def _parse_gff2(lines: List[str]) -> List[GeneModel]:
         if not gd['cds']:
             continue
         qualifiers = {'gene': gd['gene_id']}
+        # A non-zero phase on the 5'-most CDS marks a 5'-incomplete model.
+        is_partial_5 = _apply_phase_partiality(
+            gd['cds'], gd['strand'], False, qualifiers)
+        # Give each isoform a distinct transcript_id; keep the historical
+        # ``<gene>.t1`` form when there is only the gene-level grouping.
+        tkey = gd['transcript_key']
+        if tkey and tkey != gd['gene_id']:
+            transcript_id = f"{gd['gene_id']}.{tkey}"
+        else:
+            transcript_id = gd['gene_id'] + '.t1'
         model = GeneModel(
             gene_id        = gd['gene_id'],
-            transcript_id  = gd['gene_id'] + '.t1',
+            transcript_id  = transcript_id,
             seq_id         = gd['seq_id'],
             strand         = gd['strand'],
             gene_start     = gd['gs'],
             gene_stop      = gd['ge'],
             cds_intervals  = gd['cds'],
             exon_intervals = gd['exons'],
+            is_partial_5   = is_partial_5,
             qualifiers     = qualifiers,
         )
         models.append(model)

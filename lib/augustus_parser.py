@@ -216,7 +216,8 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
     ----------------
     1. Extract the GFF text (strip HTML if needed).
     2. Parse GFF lines to build a dictionary of transcript models keyed by
-       transcript_id.
+       (seq_id, transcript_id) so that IDs reused across input sequences
+       (AUGUSTUS restarts g1/g1.t1 per sequence) stay separate.
     3. Parse inline '# coding sequence' and '# protein sequence' comment
        blocks and attach them to the most recently seen transcript.
     4. Determine partiality: a gene is 5'-partial if no start_codon line
@@ -239,14 +240,19 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
     lines = raw_text.splitlines()
 
     # ── Data structures ──────────────────────────────────────────────────
-    # gene_spans[gene_id]       = (seq_id, start, stop, strand, score)
-    # transcript_data[t_id]     = dict of accumulated data
-    # transcript_order          = insertion-ordered list of transcript_ids
+    # gene_spans[(seq_id, gene_id)]   = (seq_id, start, stop, strand, score)
+    # transcript_data[(seq_id, t_id)] = dict of accumulated data
+    # transcript_order                = insertion-ordered list of (seq_id, t_id)
+    #
+    # AUGUSTUS restarts gene/transcript IDs (g1, g1.t1, ...) INDEPENDENTLY for
+    # each input sequence, so the same IDs recur across sequences.  Keying by
+    # (seq_id, id) keeps models from different sequences separate instead of
+    # merging them.
 
-    gene_spans: Dict[str, tuple]  = {}
-    transcript_data: Dict[str, dict] = {}
-    transcript_order: List[str]   = []
-    current_transcript_id: Optional[str] = None
+    gene_spans: Dict[Tuple[str, str], tuple]     = {}
+    transcript_data: Dict[Tuple[str, str], dict] = {}
+    transcript_order: List[Tuple[str, str]]      = []
+    current_key: Optional[Tuple[str, str]]       = None
 
     i = 0
     while i < len(lines):
@@ -258,15 +264,15 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
 
             if '# coding sequence' in stripped and '[' in stripped:
                 seq, i = _extract_inline_sequence(lines, i, 'coding sequence')
-                if current_transcript_id and current_transcript_id in transcript_data:
-                    transcript_data[current_transcript_id]['coding_seq'] = seq
+                if current_key and current_key in transcript_data:
+                    transcript_data[current_key]['coding_seq'] = seq
                 continue
 
             if '# protein sequence' in stripped and '[' in stripped:
                 seq, i = _extract_inline_sequence(lines, i, 'protein sequence')
-                if current_transcript_id and current_transcript_id in transcript_data:
+                if current_key and current_key in transcript_data:
                     # Strip trailing '*' if present
-                    transcript_data[current_transcript_id]['protein_seq'] = \
+                    transcript_data[current_key]['protein_seq'] = \
                         seq.rstrip('*')
                 continue
 
@@ -310,14 +316,15 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
 
         if feature == 'gene':
             gene_id_here = gene_id or attr_str.strip()
-            gene_spans[gene_id_here] = (seq_id, start, stop, strand, score)
+            gene_spans[(seq_id, gene_id_here)] = (seq_id, start, stop, strand, score)
             i += 1
             continue
 
         if feature in ('transcript', 'mRNA'):
             t_id = transcript_id or gene_id
-            if t_id not in transcript_data:
-                transcript_data[t_id] = {
+            t_key = (seq_id, t_id)
+            if t_key not in transcript_data:
+                transcript_data[t_key] = {
                     'seq_id':          seq_id,
                     'strand':          strand,
                     'gene_id':         gene_id,
@@ -332,24 +339,28 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
                     'coding_seq':      None,
                     'protein_seq':     None,
                 }
-                transcript_order.append(t_id)
-            current_transcript_id = t_id
+                transcript_order.append(t_key)
+            current_key = t_key
             i += 1
             continue
 
         # For CDS/exon/start_codon/stop_codon – look up transcript_id
         if feature in ('CDS', 'exon', 'start_codon', 'stop_codon'):
             t_id = transcript_id
+            t_key = (seq_id, t_id) if t_id else None
             # Create transcript entry if we haven't seen the transcript line
             # (this can happen in some GFF variants)
-            if t_id and t_id not in transcript_data:
-                transcript_data[t_id] = {
+            if t_key and t_key not in transcript_data:
+                transcript_data[t_key] = {
                     'seq_id':          seq_id,
                     'strand':          strand,
                     'gene_id':         gene_id,
                     'transcript_id':   t_id,
-                    'gene_start':      start,
-                    'gene_stop':       stop,
+                    # No transcript/mRNA line was seen, so the true transcript
+                    # span is unknown; leave it None and fall back to the CDS
+                    # extent when building the gene span.
+                    'gene_start':      None,
+                    'gene_stop':       None,
                     'score':           score,
                     'cds_intervals':   [],
                     'exon_intervals':  [],
@@ -358,16 +369,16 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
                     'coding_seq':      None,
                     'protein_seq':     None,
                 }
-                transcript_order.append(t_id)
-                current_transcript_id = t_id
-            elif t_id:
-                current_transcript_id = t_id
+                transcript_order.append(t_key)
+                current_key = t_key
+            elif t_key:
+                current_key = t_key
 
-            if not t_id or t_id not in transcript_data:
+            if not t_key or t_key not in transcript_data:
                 i += 1
                 continue
 
-            td = transcript_data[t_id]
+            td = transcript_data[t_key]
 
             if feature == 'CDS':
                 td['cds_intervals'].append(CDSInterval(start, stop, frame))
@@ -386,17 +397,25 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
     # ── Build GeneModel objects ───────────────────────────────────────────
     gene_models: List[GeneModel] = []
 
-    for t_id in transcript_order:
-        td = transcript_data[t_id]
+    for t_key in transcript_order:
+        td = transcript_data[t_key]
 
         if not td['cds_intervals']:
             # Skip transcripts with no CDS (non-coding or parse error)
             continue
 
         gene_id = td['gene_id']
-        # Use gene span if available, else use transcript span
-        if gene_id in gene_spans:
-            _, gs, ge, _, _ = gene_spans[gene_id]
+        seq_id  = td['seq_id']
+        # Gene span priority:
+        #   1. explicit 'gene' line for this (seq_id, gene_id)
+        #   2. captured transcript/mRNA span (includes UTR exons beyond the CDS)
+        #   3. fall back to the CDS min/max extent
+        gene_key = (seq_id, gene_id)
+        if gene_key in gene_spans:
+            _, gs, ge, _, _ = gene_spans[gene_key]
+        elif td['gene_start'] is not None and td['gene_stop'] is not None:
+            gs = td['gene_start']
+            ge = td['gene_stop']
         else:
             gs = min(iv.start for iv in td['cds_intervals'])
             ge = max(iv.stop  for iv in td['cds_intervals'])
@@ -421,8 +440,8 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
 
         model = GeneModel(
             gene_id        = gene_id,
-            transcript_id  = t_id,
-            seq_id         = td['seq_id'],
+            transcript_id  = td['transcript_id'],
+            seq_id         = seq_id,
             strand         = td['strand'],
             gene_start     = gs,
             gene_stop      = ge,
@@ -442,13 +461,19 @@ def parse_augustus_output(filepath: str) -> List[GeneModel]:
 
 def filter_primary_isoforms(gene_models: List[GeneModel]) -> List[GeneModel]:
     """
-    Keep only the first isoform (t1) for each gene_id.
-    This is used when ``--primary-only`` is specified.
+    Keep only the first isoform (t1) for each gene.
+
+    Genes are identified by ``(seq_id, gene_id)`` because AUGUSTUS restarts
+    gene IDs independently for each input sequence, so the same ``gene_id``
+    (e.g. ``g1``) can legitimately name different genes on different
+    sequences.  Deduping by ``gene_id`` alone would drop the cross-sequence
+    genes.  This is used when ``--primary-only`` is specified.
     """
     seen_genes: set = set()
     primary: List[GeneModel] = []
     for gm in gene_models:
-        if gm.gene_id not in seen_genes:
-            seen_genes.add(gm.gene_id)
+        key = (gm.seq_id, gm.gene_id)
+        if key not in seen_genes:
+            seen_genes.add(key)
             primary.append(gm)
     return primary
