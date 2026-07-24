@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "augustus_bankit_toolkit"
-version = "1.1.1"
-description = "Convert AUGUSTUS gene predictions and GenBank/GFF annotations to NCBI BankIt-compatible submission files."
+version = "1.2.0"
+description = "Convert AUGUSTUS/GenBank/GFF annotations to NCBI Submission Portal (GenBank/BankIt) files, with validation and a source-modifier assistant."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.8"
 license = "MIT"
@@ -45,9 +45,10 @@ dev = ["pytest>=7.0"]
 augustus2bankit = "augustus2bankit:main"
 genbank2bankit = "genbank2bankit:main"
 validate_bankit = "validate_bankit:main"
+source_modifiers = "source_modifiers:main"
 
 [tool.setuptools]
-py-modules = ["augustus2bankit", "genbank2bankit", "validate_bankit"]
+py-modules = ["augustus2bankit", "genbank2bankit", "validate_bankit", "source_modifiers"]
 
 [tool.setuptools.packages.find]
 include = ["lib*"]

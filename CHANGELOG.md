@@ -2,6 +2,85 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.2.0] - 2026-07-24
+
+### Added — validator hardening (`lib/ncbi_validator.py`)
+Every new check corresponds to an NCBI error class encountered on real
+*A. halleri* HMA4 submissions and is grouped under the NCBI error-class name.
+- New **CRITICAL** severity tier: big, flashy warnings that do not hard-fail
+  PASS (so rare edge-case biology such as trans-splicing/selenocysteine is not
+  blocked); `--strict` promotes CRITICAL → ERROR for CI.
+- **InternalStop** (CRITICAL) — now actually detected via new
+  `translate_cds_full()` (the old check was dead code: `translate_cds` stopped
+  at the first `*`, so an internal stop could never be seen).
+- Translated CDS is now **compared against the protein FASTA** (ERROR on
+  mismatch) — previously documented but not implemented.
+- **MixedStrand** (CRITICAL) — a single feature with intervals on both strands.
+- **SeqLocOrder** (WARNING) — intervals not monotonic for the strand.
+- **CDSmRNArange** (CRITICAL) / **CDSwithNoMRNA** (WARNING) — mRNA must cover
+  every CDS interval (grouped by `/gene`).
+- **NotSpliceConsensus** (WARNING) — GT..AG donor/acceptor check, strand-aware.
+- **Eukaryote required source modifiers** (ERROR; `--relax` to downgrade,
+  `--no-eukaryote` to skip): organism, collection_date, geo_loc_name/country,
+  and one unique identifier (isolate/strain/clone/cultivar/…).
+- **MultipleIsolates** / duplicate defline modifiers (ERROR).
+- **geo_loc_name / BadGeoLocNameCode** (ERROR/WARNING) — format + heuristic
+  (catches an organism name pasted into the country field; space after colon;
+  prefix checked against a curated common-country set in `lib/geo_loc_names.py`).
+- **collection_date** INSDC-format check (WARNING) with case-normalisation note.
+- **DEFINITION vs [organism=]** infraspecific mismatch (WARNING).
+- **Identical source across sequences** (INFO) — advisory for tandem paralogues.
+
+### Added — new optional tool `source_modifiers.py`
+Verify / reformat / export the FASTA-header source modifiers the NCBI Submission
+Portal reads at its Source Modifiers step. Fully opt-in; nothing in the pipeline
+depends on it.
+- `--check` (default): per-record readiness report (required modifiers present/
+  missing, duplicate modifiers, geo_loc_name/date issues).
+- `--fix OUT`: writes a NEW FASTA with canonical, portal-ready deflines
+  (non-destructive; refuses to overwrite the input).
+- `--table OUT`: exports the portal's tab-delimited Source Modifier table.
+Registered as a `source_modifiers` console script.
+
+### Added — helpers / CLI
+- `lib/fasta_utils.py`: `translate_cds_full()` (keeps every stop codon).
+- `lib/geo_loc_names.py`: curated geo_loc_name helpers.
+- `validate_bankit.py`: `--relax`, `--no-eukaryote`, `--strict` flags.
+
+### Changed — converter output (`format_bankit_defline`)
+- Emits `[geo_loc_name=...]` (NCBI's current term) instead of `[country=...]`.
+  Either key is accepted on input; the output always uses `geo_loc_name`.
+- geo_loc_name values are normalised to `Country: region` (single space after
+  the colon).
+- `collection_date` month abbreviations are title-cased (`03-JUN-2011` ->
+  `03-Jun-2011`). Already-submitted files are unaffected — this changes only
+  newly generated output.
+
+### Tests
+- Rebuilt the test suite (previous `tests/*.py` sources were lost; only compiled
+  bytecode remained, and there was never a validator test — hence the defects).
+  New synthetic, self-contained suite: `test_ncbi_validator.py` (a broken input
+  per check + flag behavior), `test_fasta_utils.py`, `test_geo_loc_names.py`,
+  `test_feature_writer.py`, `test_gff_parser.py`, `test_genbank_parser.py`.
+- `test_golden_regression.py`: env-gated (`BANKIT_GOLDEN_DIR`) end-to-end check
+  against real accepted packages — kept out of the repo. Verified: all 10 real
+  HMA4 submissions validate with 0 errors.
+
+### Fixed — `lib/gff_parser.py`
+- Multi-segment CDS sharing one `ID` (the GFF3-spec way to write a multi-exon
+  CDS) was mis-parsed — earlier segments were overwritten, producing duplicated
+  intervals. Segments are now accumulated per ID.
+- CDS/exon features referenced only by `Parent` (no `ID`) were dropped; they are
+  now attached to the parent transcript.
+- Comma-separated `Parent` values are now handled.
+  Regression tests added in `tests/test_gff_parser.py`.
+
+### Notes
+- Feature-table parsing refactored into a reusable feature model
+  (`parse_feature_model`) powering the interval-based checks.
+- Backward compatible: `run_all_validations()` keeps its positional signature;
+  all 10 real known-good submissions still validate with 0 errors.
+
 ## [1.1.1] - 2026-03-05
 
 ### Fixed

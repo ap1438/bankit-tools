@@ -6,20 +6,28 @@ Convert **AUGUSTUS gene predictions** and existing **GenBank / GFF / GTF** annot
 
 ## Overview
 
-Submitting genomic sequences with gene annotations to NCBI GenBank via BankIt requires three files:
+Submitting genomic sequences with gene annotations to NCBI GenBank requires three files:
 
 | File | Description |
 |------|-------------|
-| `*_nucleotide.fasta` | Genomic FASTA with BankIt source-modifier deflines |
+| `*_nucleotide.fasta` | Genomic FASTA with source-modifier deflines |
 | `*_feature_table.tbl` | 5-column tab-delimited feature table (INSDC format) |
 | `*_protein.fasta` | Protein sequences (reference/validation) |
 
-This toolkit provides **two conversion tools** and one **validator**:
+> **NCBI Submission Portal:** legacy BankIt has been folded into the
+> [Submission Portal](https://submit.ncbi.nlm.nih.gov/) (GenBank). The output
+> files here — `.tbl` + FASTA with `[modifier=value]` deflines — are accepted by
+> the current Submission Portal *and* legacy BankIt; the Portal reads source
+> modifiers straight from the FASTA deflines.
+
+This toolkit provides **two conversion tools**, a **validator**, and an optional
+**source-modifier assistant**:
 
 ```
-augustus2bankit.py   →  AUGUSTUS HTML/GFF output  →  BankIt files
-genbank2bankit.py    →  GenBank / GFF3 / GTF      →  BankIt files
+augustus2bankit.py   →  AUGUSTUS HTML/GFF output  →  submission files
+genbank2bankit.py    →  GenBank / GFF3 / GTF      →  submission files
 validate_bankit.py   →  Check output files before submission
+source_modifiers.py  →  Verify / reformat / export FASTA source modifiers (optional)
 ```
 
 ---
@@ -88,7 +96,9 @@ python genbank2bankit.py \
 
 ### 3. `validate_bankit.py` — Pre-submission Validator
 
-Runs a comprehensive validation suite before you upload to BankIt.
+Runs a comprehensive validation suite before you upload. The output files
+(`.tbl` + FASTA with `[modifier=value]` deflines) are accepted both by the
+current **NCBI Submission Portal** (GenBank) and by legacy BankIt.
 
 ```bash
 python validate_bankit.py \
@@ -98,20 +108,66 @@ python validate_bankit.py \
     --report validation_report.txt
 ```
 
-**Checks performed:**
+**Severity levels:** `ERROR` blocks PASS · `CRITICAL` is a loud warning that
+does *not* hard-fail (rare edge-case biology stays possible) · `WARNING` ·
+`INFO`. Use `--strict` to promote CRITICAL → ERROR in CI.
+
+**Checks performed (v1.2.0 — each maps to an NCBI error class):**
 
 | Category | Checks |
 |----------|--------|
-| Feature table | Tab structure, INSDC feature keys, coordinate range, required qualifiers |
-| Nucleotide FASTA | `[organism=]` and `[mol_type=]` present, IUPAC characters, no duplicates |
-| Protein FASTA | Starts with M, no internal stop codons, valid amino acids |
-| Cross-file | SeqID matching, CDS length divisible by 3, translation consistency |
+| Feature table | Tab structure, INSDC keys, coordinates, required qualifiers; **MixedStrand** (CRITICAL); **SeqLocOrder** (WARNING) |
+| Nucleotide FASTA | `[organism=]`/`[mol_type=]`, IUPAC, no duplicates; **eukaryote required modifiers** (organism, collection_date, geo_loc_name, unique-id — ERROR, `--relax`/`--no-eukaryote` to relax); **MultipleIsolates**; **geo_loc_name / BadGeoLocNameCode**; **collection_date** format; **DEFINITION vs organism** mismatch; identical-source advisory |
+| Protein FASTA | Starts with M, internal stop codons, valid amino acids |
+| Cross-file | SeqID matching, CDS length ÷3, coord within length; **InternalStop** (CRITICAL); **translated CDS vs protein FASTA**; **CDSmRNArange / CDSwithNoMRNA**; **NotSpliceConsensus** (GT-AG) |
+
+**Flags:** `--relax` (downgrade eukaryote-required errors) · `--no-eukaryote`
+(skip those checks) · `--strict` (CRITICAL → ERROR).
 
 **Exit codes:** `0` = pass, `1` = errors found, `2` = file not found.
 
 ---
 
-## Installation (v1.1)
+### 4. `source_modifiers.py` — FASTA source-modifier assistant *(optional)*
+
+The Submission Portal reads source modifiers (`[organism=]`, `[isolate=]`,
+`[geo_loc_name=]`, `[collection_date=]`, …) straight from the FASTA deflines.
+This optional, non-destructive helper verifies, reformats, and exports them.
+Nothing in the conversion pipeline depends on it.
+
+```bash
+# 1. Readiness report (default): which required modifiers are present/missing
+python source_modifiers.py --nuc seqs.fasta
+
+# 2. Reformat deflines to portal-ready form (country->geo_loc_name, space after
+#    colon, collection_date month title-cased) — writes a NEW file
+python source_modifiers.py --nuc seqs.fasta --fix seqs.ready.fasta
+
+# 3. Export the portal's Source Modifiers table (upload it at that step)
+python source_modifiers.py --nuc seqs.fasta --table srcmods.tsv
+```
+
+Modes combine freely; `--check` is the default. Exit code `0` = all records
+submission-ready, `1` = a required modifier is missing.
+
+---
+
+## Testing
+
+```bash
+pip install -e ".[dev]"          # installs pytest
+pytest -q                        # synthetic suite (no data needed)
+
+# Optional golden regression against your own accepted packages:
+BANKIT_GOLDEN_DIR=/path/to/packages pytest tests/test_golden_regression.py
+```
+
+The suite uses synthetic fixtures only — no submission data is committed. See
+`KNOWN_ISSUES.md` for current limitations.
+
+---
+
+## Installation (v1.2)
 
 Runtime remains standard-library only; packaging has been modernized for easier installs.
 
@@ -192,12 +248,13 @@ python genbank2bankit.py \
 
 ---
 
-## NCBI BankIt Rules Implemented
+## NCBI Submission Rules Implemented
 
-This toolkit strictly follows the rules documented in:
-- [BankIt Feature Table Format](https://www.ncbi.nlm.nih.gov/WebSub/html/help/feature-table.html)
+The same feature-table + FASTA rules apply to the NCBI Submission Portal and
+legacy BankIt. This toolkit follows:
 - [INSDC Feature Table Documentation](https://www.insdc.org/submitting-standards/feature-table-documentation/)
-- [BankIt Nucleotide FASTA Submission Help](https://www.ncbi.nlm.nih.gov/WebSub/html/help/nucleotide-submissions.html)
+- [NCBI Submission Portal](https://submit.ncbi.nlm.nih.gov/) (GenBank)
+- [geo_loc_name (country) list](https://www.ncbi.nlm.nih.gov/genbank/collab/country/)
 
 ### Feature Table Format Rules
 
@@ -258,13 +315,15 @@ augustus_bankit_toolkit/
 ├── README.md                  ← This file
 ├── LICENSE
 ├── CHANGELOG.md               ← Release history / backtrace log
+├── KNOWN_ISSUES.md            ← Open/resolved limitations
 ├── requirements.txt
 ├── setup.py
 ├── pyproject.toml             ← Modern packaging metadata (PEP 621)
 │
-├── augustus2bankit.py         ← Tool 1: AUGUSTUS → BankIt
-├── genbank2bankit.py          ← Tool 2: GenBank/GFF/GTF → BankIt
+├── augustus2bankit.py         ← Tool 1: AUGUSTUS → submission files
+├── genbank2bankit.py          ← Tool 2: GenBank/GFF/GTF → submission files
 ├── validate_bankit.py         ← Tool 3: Validation
+├── source_modifiers.py        ← Tool 4: source-modifier assistant (optional)
 │
 ├── scripts/
 │   └── quickstart.sh          ← One-command local setup
@@ -275,12 +334,14 @@ augustus_bankit_toolkit/
 │   ├── __init__.py
 │   ├── models.py              ← GeneModel, CDSInterval, SequenceRecord
 │   ├── fasta_utils.py         ← FASTA I/O, translation, reverse complement
+│   ├── geo_loc_names.py       ← geo_loc_name helpers (curated + heuristics)
 │   ├── augustus_parser.py     ← AUGUSTUS HTML/GFF parser
 │   ├── genbank_parser.py      ← GenBank flat file parser
 │   ├── gff_parser.py          ← GFF2/GFF3/GTF parser
-│   ├── feature_writer.py      ← BankIt feature table + FASTA writer
-│   └── ncbi_validator.py      ← Validation suite
-
+│   ├── feature_writer.py      ← Feature table + FASTA writer
+│   └── ncbi_validator.py      ← Validation suite (feature model + checks)
+│
+└── tests/                     ← pytest suite (synthetic fixtures)
 ```
 
 ---
@@ -300,8 +361,8 @@ Source modifiers:
   --isolate     STR   Isolate name
   --strain      STR   Strain name
   --clone       STR   Clone identifier
-  --country     STR   "Country:Region" format
-  --date        STR   Collection date (e.g. "2007")
+  --country     STR   "Country: Region" (emitted as [geo_loc_name=]; --geo-loc-name also accepted)
+  --date        STR   Collection date (e.g. "2007"; month case auto-normalised)
   --sub-species STR   Sub-species
   --genotype    STR   Genotype
 
@@ -342,15 +403,33 @@ Filtering:
 
 ```
 Required:
-  --tbl  FILE    Feature table (.tbl)
-  --nuc  FILE    Nucleotide FASTA
+  --tbl  FILE     Feature table (.tbl)
+  --nuc  FILE     Nucleotide FASTA
 
 Optional:
-  --prot   FILE  Protein FASTA
-  --report FILE  Save report to file
-  --verbose      Detailed output
+  --prot   FILE   Protein FASTA
+  --report FILE   Save report to file
+  --verbose       Detailed output
+  --relax         Downgrade eukaryote required-field ERRORs to warnings
+  --no-eukaryote  Skip eukaryote required source-modifier checks
+  --strict        Promote CRITICAL warnings to errors (fail PASS); for CI
 
 Exit codes: 0=pass, 1=errors, 2=file missing
+```
+
+### `source_modifiers.py` *(optional)*
+
+```
+Required:
+  --nuc  FILE     Nucleotide FASTA with [modifier=value] deflines
+
+Modes (combine freely; --check is default):
+  --check         Per-record source-modifier readiness report
+  --fix    OUT    Write portal-ready FASTA (country->geo_loc_name, date norm.)
+  --table  OUT    Export the portal's tab-delimited Source Modifier table
+  --no-eukaryote  Do not require eukaryote modifiers in --check
+
+Exit codes: 0=all ready, 1=missing required modifier, 2=file missing
 ```
 
 ---

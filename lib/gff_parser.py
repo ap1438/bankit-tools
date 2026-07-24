@@ -151,9 +151,10 @@ def _parse_gff3(
     Builds a parent→children map, then assembles gene models by
     walking gene → mRNA → CDS/exon hierarchies.
     """
-    # Raw features: id → dict
+    # Raw features: id → dict (with a 'segments' list for multi-line features)
     features_by_id:  Dict[str, dict]        = {}
-    children_of:     Dict[str, List[str]]   = {}  # parent_id → [child_ids]
+    children_of:     Dict[str, List[str]]   = {}  # parent_id → [child_ids] (unique)
+    parent_direct:   Dict[str, List[tuple]] = {}  # parent_id → [(feature,start,stop,frame)]
     gene_ids:        List[str]              = []
 
     for line in lines:
@@ -194,12 +195,25 @@ def _parse_gff3(
             'parent':   parent,
         }
 
+        parents = [p for p in parent.split(',') if p] if parent else []
         if feat_id:
-            features_by_id[feat_id] = feat_rec
-        if parent:
-            children_of.setdefault(parent, []).append(feat_id)
-        if feature == 'gene':
-            gene_ids.append(feat_id)
+            if feat_id in features_by_id:
+                # Same-ID feature spread over multiple lines (a multi-segment
+                # CDS is written this way per the GFF3 spec): accumulate the
+                # segment instead of overwriting the previous one.
+                features_by_id[feat_id]['segments'].append((start, stop, frame))
+            else:
+                feat_rec['segments'] = [(start, stop, frame)]
+                features_by_id[feat_id] = feat_rec
+                for par in parents:
+                    children_of.setdefault(par, []).append(feat_id)
+                if feature == 'gene':
+                    gene_ids.append(feat_id)
+        elif parents:
+            # Child feature with only a Parent and no ID (common for CDS/exon).
+            for par in parents:
+                parent_direct.setdefault(par, []).append(
+                    (feature, start, stop, frame))
 
     # ── Assemble gene models ──────────────────────────────────────────────
     models: List[GeneModel] = []
@@ -255,9 +269,16 @@ def _parse_gff3(
                 if not child:
                     continue
                 ctype = child.get('feature', '')
-                cs    = child.get('start', 0)
-                ce    = child.get('stop', 0)
-                cf    = child.get('frame', 0)
+                segments = child.get('segments') or [(child.get('start', 0),
+                                                      child.get('stop', 0),
+                                                      child.get('frame', 0))]
+                for cs, ce, cf in segments:
+                    if ctype == 'CDS':
+                        cds_intervals.append(CDSInterval(cs, ce, cf))
+                    elif ctype == 'exon':
+                        exon_intervals.append(ExonInterval(cs, ce))
+            # CDS/exon children referenced only by Parent (no ID of their own)
+            for ctype, cs, ce, cf in parent_direct.get(mrna_id, []):
                 if ctype == 'CDS':
                     cds_intervals.append(CDSInterval(cs, ce, cf))
                 elif ctype == 'exon':
