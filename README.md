@@ -1,4 +1,5 @@
-# AUGUSTUS BankIt Toolkit
+# NCBI Submission Toolkit — annotations → GenBank/Submission-Portal files
+Note-Community tool; not affiliated with NCBI.
 
 Convert **AUGUSTUS gene predictions** and existing **GenBank / GFF / GTF** annotations into **NCBI BankIt-compatible** submission files — fully following NCBI rules and the INSDC feature table specification.
 
