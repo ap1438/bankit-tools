@@ -2,13 +2,20 @@
 """
 validate_bankit.py
 ==================
-Standalone validation tool for NCBI BankIt submission files.
+Standalone validator for NCBI Submission Portal / BankIt submission files.
+
+Severity: ERROR (blocks PASS) · CRITICAL (loud warning, does not hard-fail unless
+--strict) · WARNING · INFO. Each finding maps to an NCBI error class.
 
 Validates:
-  1. Feature table (.tbl)       – format, coordinates, required qualifiers
-  2. Nucleotide FASTA           – format, BankIt modifiers, IUPAC chars
-  3. Protein FASTA (optional)   – format, valid amino acids, start M
-  4. Cross-file consistency     – SeqID matching, CDS length, translations
+  1. Feature table (.tbl)   – format, coordinates, qualifiers; MixedStrand,
+                              SeqLocOrder
+  2. Nucleotide FASTA       – modifiers, IUPAC, no duplicates; eukaryote required
+                              fields, MultipleIsolates, geo_loc_name/BadGeoLocName,
+                              collection_date, DEFINITION-vs-organism
+  3. Protein FASTA          – amino acids, internal stop, start M
+  4. Cross-file consistency – SeqID matching, CDS/3, InternalStop, translation vs
+                              protein FASTA, CDSmRNArange/CDSwithNoMRNA, splice GT-AG
 
 Usage
 -----
@@ -26,6 +33,9 @@ Arguments
   --prot   FILE  Protein FASTA file – optional but recommended.
   --report FILE  Save validation report to this file.
   --verbose      Print detailed error messages.
+  --relax        Downgrade eukaryote required-field ERRORs to warnings.
+  --no-eukaryote Skip eukaryote required source-modifier checks.
+  --strict       Promote CRITICAL warnings to errors (fail PASS). For CI.
 
 Exit codes
 ----------
@@ -71,6 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help='Save report to file.')
     p.add_argument('--verbose', action='store_true',
                    help='Print detailed messages.')
+    p.add_argument('--relax', action='store_true',
+                   help='Downgrade eukaryote required-field ERRORs to warnings.')
+    p.add_argument('--no-eukaryote', dest='eukaryote', action='store_false',
+                   help='Skip eukaryote required source-modifier checks.')
+    p.add_argument('--strict', action='store_true',
+                   help='Promote CRITICAL warnings to errors (fail PASS). For CI.')
+    p.set_defaults(eukaryote=True)
     return p
 
 
@@ -95,6 +112,9 @@ def main(argv=None):
         nuc_fasta_path  = args.nuc,
         prot_fasta_path = args.prot or None,
         verbose         = True,
+        eukaryote       = args.eukaryote,
+        relax           = args.relax,
+        strict          = args.strict,
     )
 
     # ── Save report ───────────────────────────────────────────────────────

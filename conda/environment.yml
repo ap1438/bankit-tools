@@ -1,4 +1,4 @@
-name: annotation2bankit
+name: bankit-tools
 channels:
   - conda-forge
 dependencies:

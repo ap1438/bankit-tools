@@ -11,12 +11,27 @@ NCBI BankIt FASTA rules implemented here:
   - Required modifiers for genomic submissions:
         [organism=...] [mol_type=genomic DNA]
   - Common optional modifiers:
-        [isolate=] [strain=] [clone=] [country=] [collection_date=]
+        [isolate=] [strain=] [clone=] [geo_loc_name=] [collection_date=]
         [sub_species=] [genotype=]
+    (the legacy [country=] key is accepted on input and emitted as
+    [geo_loc_name=], NCBI's current term)
 """
 
 import re
 from typing import Dict, Optional, List, Tuple
+
+from .geo_loc_names import normalize_geo_loc_name
+
+
+def normalize_collection_date(value: str) -> str:
+    """
+    Title-case month abbreviations in an INSDC collection_date.
+
+    e.g. '03-JUN-2011' -> '03-Jun-2011', 'jun-2015' -> 'Jun-2015'.
+    Numeric-only dates (2015, 2015-01-01) are returned unchanged.
+    """
+    return re.sub(r'[A-Za-z]{3,}',
+                  lambda m: m.group(0).capitalize(), value.strip())
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Genetic code table 1 (standard / universal)
@@ -77,6 +92,26 @@ def translate_cds(cds_seq: str, codon_start: int = 1) -> str:
     return ''.join(protein)
 
 
+def translate_cds_full(cds_seq: str, codon_start: int = 1) -> str:
+    """
+    Translate a CDS to protein KEEPING every stop codon as '*'.
+
+    Unlike ``translate_cds`` (which stops at the first '*'), this returns the
+    full translation so callers can detect *internal* stop codons and verify
+    that a complete CDS ends with exactly one terminal stop.
+
+    Returns
+    -------
+    str : Protein with '*' for each stop codon (including internal ones).
+    """
+    seq = cds_seq.upper().replace('\n', '').replace(' ', '')
+    seq = seq[codon_start - 1:]
+    return ''.join(
+        CODON_TABLE.get(seq[i:i + 3], 'X')
+        for i in range(0, len(seq) - 2, 3)
+    )
+
+
 def read_fasta(filepath: str) -> Dict[str, str]:
     """
     Parse a FASTA file and return a dict mapping SeqID → sequence.
@@ -124,8 +159,9 @@ def format_bankit_defline(
         organism, mol_type
 
     Common optional modifiers (written in this order when present):
-        isolate, strain, clone, sub_species, country, collection_date,
+        isolate, strain, clone, sub_species, geo_loc_name, collection_date,
         genotype, cultivar, ecotype, sex, dev_stage
+    (a legacy `country` value is accepted and emitted as `geo_loc_name`)
 
     Parameters
     ----------
@@ -139,9 +175,19 @@ def format_bankit_defline(
     -------
     str : Full defline string (including the leading '>').
     """
+    mods = dict(modifiers)
+
+    # country -> geo_loc_name: accept either input key, always emit the current
+    # NCBI term (geo_loc_name), with a normalised "Country: region" form.
+    geo = mods.pop('geo_loc_name', '') or mods.pop('country', '')
+    if geo:
+        mods['geo_loc_name'] = normalize_geo_loc_name(geo)
+    if mods.get('collection_date'):
+        mods['collection_date'] = normalize_collection_date(mods['collection_date'])
+
     # Ordered optional modifier keys
     ordered_keys = [
-        'isolate', 'strain', 'clone', 'sub_species', 'country',
+        'isolate', 'strain', 'clone', 'sub_species', 'geo_loc_name',
         'collection_date', 'genotype', 'cultivar', 'ecotype',
         'sex', 'dev_stage', 'note',
     ]
@@ -149,10 +195,10 @@ def format_bankit_defline(
     parts.append(f'[organism={organism}]')
     parts.append(f'[mol_type={mol_type}]')
     for key in ordered_keys:
-        if key in modifiers and modifiers[key]:
-            parts.append(f'[{key}={modifiers[key]}]')
+        if mods.get(key):
+            parts.append(f'[{key}={mods[key]}]')
     # Any remaining modifiers not in the ordered list
-    for key, val in modifiers.items():
+    for key, val in mods.items():
         if key not in ordered_keys and val:
             parts.append(f'[{key}={val}]')
     if description:

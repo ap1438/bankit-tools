@@ -124,6 +124,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument('--strain',      default='', metavar='STR')
     src.add_argument('--clone',       default='', metavar='STR')
     src.add_argument('--country',     default='', metavar='STR')
+    src.add_argument('--geo-loc-name', dest='country', default='', metavar='STR',
+                     help="Alias for --country (NCBI's current term).")
     src.add_argument('--date',        default='', metavar='STR',
                      dest='collection_date')
     src.add_argument('--sub-species', default='', metavar='STR',
